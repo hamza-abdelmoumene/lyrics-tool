@@ -1,0 +1,11 @@
+{
+  "project": "Lyricsooo",
+  "routes": [
+    {
+      "id": "pypi",
+      "kind": "pipx",
+      "source": "lyrics-tool",
+      "command": "lyricsooo"
+    }
+  ]
+}
