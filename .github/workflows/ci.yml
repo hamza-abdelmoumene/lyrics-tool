@@ -16,8 +16,11 @@ jobs:
         # Full Python range on Linux; a representative run on Windows + macOS so
         # the cross-platform backends and terminal handling stay green there too.
         os: [ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
         include:
+          # setup-python publishes Python 3.9 for Ubuntu 24.04.
+          - os: ubuntu-24.04
+            python-version: "3.9"
           - os: windows-latest
             python-version: "3.12"
           - os: macos-latest
