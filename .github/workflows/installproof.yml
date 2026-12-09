@@ -1,0 +1,64 @@
+name: Verify published installs
+
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      expected:
+        description: Release version or tag (defaults to the latest stable GitHub release)
+        type: string
+        required: false
+  schedule:
+    - cron: '43 6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installproof
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Resolve the expected release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.release.tag_name || inputs.expected }}
+        run: |
+          tag="$EXPECTED"
+          if [[ -z "$tag" ]]; then
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          if [[ ! "$tag" =~ ^v?[0-9][0-9A-Za-z.+_-]{0,127}$ ]]; then
+            printf '%s\n' 'The release tag has an unsupported format.' >&2
+            exit 2
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Verify published installs
+        id: installproof
+        uses: hamza-abdelmoumene/installproof@5da9f210995f36144f323411f95b948485183c06
+        with:
+          expected: ${{ steps.release.outputs.tag }}
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.installproof.outputs.report-dir != ''
+        with:
+          name: installproof-report
+          path: ${{ steps.installproof.outputs.report-dir }}
+          if-no-files-found: error
