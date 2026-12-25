@@ -122,26 +122,22 @@ def clear_sync_hud():
     sys.stdout.flush()
 
 
-def _render_block_line(words: List[str], font_data: dict, height: int) -> List[str]:
-    """Render a list of words as a single row of block letters (joined by spaces)."""
-    lines = ['' for _ in range(height)]
-    space_glyph = font_data.get(' ', ['    '] * height)
-    space_width = len(space_glyph[0])
+def _render_block_line(words: List[str], font, height: int = 0) -> List[str]:
+    """Render a list of words as a single row of art letters for the given Font."""
+    return font.render_row(words)
 
-    for wi, word in enumerate(words):
-        if wi > 0:
-            for i in range(height):
-                lines[i] += ' ' * (space_width + 1)
-        for char in word.upper():
-            glyph = font_data.get(char)
-            if glyph is None:
-                for i in range(height):
-                    lines[i] += ' ' * (space_width + 1)
-                continue
-            for i in range(height):
-                cell = glyph[i] if i < len(glyph) else ' ' * len(glyph[0])
-                lines[i] += cell + ' '
-    return lines
+
+def _as_fonts(font) -> list:
+    """Normalise a Font or a Font ladder (or None) to a list of fonts."""
+    if font is None:
+        return []
+    return font if isinstance(font, list) else [font]
+
+
+def _primary_font(font):
+    """The largest / preferred font from a single Font or a ladder."""
+    fonts = _as_fonts(font)
+    return fonts[0] if fonts else None
 
 
 def _center_block(block_lines: List[str], cols: int, rows: int) -> str:
@@ -159,21 +155,20 @@ def _center_block(block_lines: List[str], cols: int, rows: int) -> str:
     return '\n'.join(output)
 
 
-def _pack_block_lines(text: str, font_data: dict, cols: int) -> tuple:
-    """Render text into stacked block-letter rows that fit ``cols`` wide.
+def _pack_block_lines(text: str, font, cols: int) -> tuple:
+    """Render text into stacked art rows that fit ``cols`` wide, for a Font.
 
     Returns (block_lines, max_width). Words are greedily packed into rows and
     rows stacked with a blank separator between them.
     """
-    height = len(font_data.get('A', ['']))
-    words = text.upper().split() or ['']
+    words = font.prep(text).split() or ['']
 
     # Greedily pack words into rows whose rendered width fits the terminal.
     row_words: List[List[str]] = []
     current: List[str] = []
     for word in words:
         trial = current + [word]
-        trial_w = max(len(l) for l in _render_block_line(trial, font_data, height))
+        trial_w = max((len(l) for l in font.render_row(trial)), default=0)
         if current and trial_w > cols:
             row_words.append(current)
             current = [word]
@@ -187,49 +182,62 @@ def _pack_block_lines(text: str, font_data: dict, cols: int) -> tuple:
     for idx, rw in enumerate(row_words):
         if idx > 0:
             block_lines.append('')
-        block_lines.extend(_render_block_line(rw, font_data, height))
+        block_lines.extend(font.render_row(rw))
 
     max_width = max((len(l) for l in block_lines), default=0)
     return block_lines, max_width
 
 
-def render_block_text(text: str, font_data: dict) -> str:
-    """
-    Render text using block letters, adapting to the terminal size.
+def render_block_text(text: str, font) -> str:
+    """Render text as art letters, adapting to the terminal size.
 
-    Wraps the phrase across multiple block-letter rows so it fits the current
-    width, and falls back to plain centered text when block letters cannot fit
-    (terminal too narrow for a single word, or too short for the stacked rows).
-
-    Args:
-        text: Text to render
-        font_data: Font dictionary mapping characters to line arrays
-
-    Returns:
-        Rendered text as string sized to the current terminal
+    ``font`` is a single Font or a largest-first **ladder** of Fonts (as
+    ``get_font('auto')`` returns). Each candidate is wrapped across rows to fit
+    the width; the first that also fits the height wins, so a long line in a
+    narrow panel steps down to a more compact font instead of the old jarring
+    jump straight to plain text. Only when *no* art font fits does it fall back
+    to wrapped plain text.
     """
     text = sanitize_text(text)
     cols, rows = get_terminal_size()
-    key = ('block', text, cols, rows)
+    fonts = _as_fonts(font)
+
+    key = ('art', tuple(getattr(f, 'name', '?') for f in fonts), text, cols, rows)
     cached = _render_cache.get(key)
     if cached is not None:
         return cached
 
-    block_lines, max_width = _pack_block_lines(text, font_data, cols)
+    frame = None
+    for f in fonts:
+        block_lines, max_width = _pack_block_lines(text, f, cols)
+        if max_width <= cols and len(block_lines) <= rows:
+            frame = _center_block(block_lines, cols, rows)
+            break
 
-    # Block letters still don't fit (a single word too wide, or too many rows):
-    # degrade gracefully to wrapped plain text rather than clipping.
-    if max_width > cols or len(block_lines) > rows:
+    if frame is None:
+        # No art font fits (too narrow for a word, or too short for the rows):
+        # degrade gracefully to wrapped plain text rather than clipping.
         import textwrap
         wrapped = textwrap.wrap(text, width=max(1, cols)) or ['']
         frame = _center_block(wrapped, cols, rows)
-    else:
-        frame = _center_block(block_lines, cols, rows)
 
     if len(_render_cache) >= _RENDER_CACHE_MAX:
         _render_cache.clear()
     _render_cache[key] = frame
     return frame
+
+
+def render_sample(font, text: str, cols: int) -> List[str]:
+    """Left-aligned art rows for a font preview (no vertical centering).
+
+    Uses the primary font of a ladder, packs ``text`` to ``cols`` and returns the
+    raw rows so the caller can print them under a heading.
+    """
+    f = _primary_font(font)
+    if f is None:
+        return [text]
+    block_lines, _ = _pack_block_lines(sanitize_text(text), f, cols)
+    return block_lines or [text]
 
 
 def render_now_playing(artist: str, title: str, font_data: dict) -> str:
@@ -238,13 +246,16 @@ def render_now_playing(artist: str, title: str, font_data: dict) -> str:
     artist, title = sanitize_text(artist), sanitize_text(title)
     cols, rows = get_terminal_size()
 
-    if font_data:
-        block_lines, max_width = _pack_block_lines(title, font_data, cols)
-        if max_width > cols or len(block_lines) + 2 > rows:
-            import textwrap
-            block_lines = textwrap.wrap(title.upper(), width=max(1, cols)) or ['']
-    else:
-        block_lines = [title.upper()]
+    fonts = _as_fonts(font_data)
+    block_lines = None
+    for f in fonts:
+        bl, max_width = _pack_block_lines(title, f, cols)
+        if max_width <= cols and len(bl) + 2 <= rows:
+            block_lines = bl
+            break
+    if block_lines is None:
+        import textwrap
+        block_lines = textwrap.wrap(title.upper(), width=max(1, cols)) or ['']
 
     artist_line = artist.strip()
     if artist_line:
@@ -625,8 +636,9 @@ def render_ad_screen(font_data: dict = None, phase: int = 0) -> str:
     reads as "dozing through the ad" rather than a frozen frame.
     """
     cols, rows = get_terminal_size()
-    if font_data:
-        block, max_width = _pack_block_lines('AD', font_data, cols)
+    ad_font = _primary_font(font_data)
+    if ad_font is not None:
+        block, max_width = _pack_block_lines('AD', ad_font, cols)
         if max_width > cols or len(block) + 3 > rows:
             block = ['AD']
     else:

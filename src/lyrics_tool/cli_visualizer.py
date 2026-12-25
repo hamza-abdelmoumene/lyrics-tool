@@ -27,8 +27,18 @@ def main():
                         help='Directory containing audio files')
     parser.add_argument('--wlrc', action='store_true',
                         help='LRC files are word-level (WLRC format)')
-    parser.add_argument('--font', type=str, default='block',
-                        help='Font to use (default: block)')
+    parser.add_argument('--font', type=str, default='auto',
+                        help="Art font: 'auto' (default — biggest built-in that "
+                             "fits, so a long line steps down to a compact font "
+                             "instead of plain text), 'block', 'shade', 'light', "
+                             "'compact', or any FIGlet font if pyfiglet is "
+                             "installed. See them with --preview-fonts.")
+    parser.add_argument('--preview-fonts', nargs='?', const='Lyrics', default=None,
+                        metavar='TEXT',
+                        help='Print a sample of every available font and exit '
+                             '(optionally render your own TEXT).')
+    parser.add_argument('--list-fonts', action='store_true',
+                        help='List available font names (one per line) and exit.')
     parser.add_argument('--custom-fonts', type=Path,
                         help='Path to custom fonts JSON file')
     parser.add_argument('--refresh-rate', type=float, default=0.05,
@@ -91,6 +101,28 @@ def main():
                         help='Path to config.yaml')
 
     args = parser.parse_args()
+
+    # Font preview / listing: print and exit before touching a player or screen.
+    if args.list_fonts or args.preview_fonts is not None:
+        from .fonts import available_fonts, get_font, font_description
+        if args.custom_fonts and args.custom_fonts.exists():
+            from .fonts import load_fonts_from_json, register_font
+            for name, data in load_fonts_from_json(args.custom_fonts).items():
+                if not name.startswith('_'):
+                    register_font(name, data)
+        names = available_fonts()
+        if args.list_fonts:
+            for name in names:
+                print(name)
+            return 0
+        from .visualizer_display import render_sample, get_terminal_size
+        cols = min(get_terminal_size()[0], 100)
+        sample = args.preview_fonts or 'Lyrics'
+        for name in names:
+            print(f"\n\033[1m{name}\033[0m  —  {font_description(name)}")
+            for row in render_sample(get_font(name), sample, cols):
+                print(row)
+        return 0
 
     # Reveal effect + style may be set by flags now and overridden by the --select
     # picker once the colour source is known (so the card is themed). Resolved
