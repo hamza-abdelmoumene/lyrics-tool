@@ -12,6 +12,7 @@ import os
 from typing import List, Optional, Type
 
 from .base import NowPlaying, NullBackend, PlayerBackend, is_ad
+from .demo import DemoBackend
 from .macos import MacNowPlayingBackend
 from .playerctl import PlayerctlBackend
 from .windows import WindowsMediaBackend
@@ -20,6 +21,7 @@ __all__ = [
     "NowPlaying", "PlayerBackend", "is_ad",
     "select_backend", "backend_names",
     "PlayerctlBackend", "WindowsMediaBackend", "MacNowPlayingBackend", "NullBackend",
+    "DemoBackend",
 ]
 
 # Preference order for auto-detection. Each backend's ``available()`` is
@@ -32,6 +34,7 @@ _ALIASES = {
     "smtc": WindowsMediaBackend, "windows": WindowsMediaBackend, "win": WindowsMediaBackend,
     "nowplaying-cli": MacNowPlayingBackend, "macos": MacNowPlayingBackend,
     "mac": MacNowPlayingBackend, "darwin": MacNowPlayingBackend,
+    "demo": DemoBackend,
     "none": NullBackend, "null": NullBackend,
 }
 

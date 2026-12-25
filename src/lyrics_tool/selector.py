@@ -25,11 +25,11 @@ _ESC = "\033["
 _RESET = "\033[0m"
 
 # The reveal effect names, in the same order as the "effect" chips below.
-_REVEALS = ["standard", "typewriter", "fade", "glow"]
+_REVEALS = ["standard", "typewriter", "fade", "glow", "karaoke"]
 
 _FIELDS = [
-    ("effect", ["Standard", "Typewriter", "Fade", "Glow"],
-     "how each line appears — instant, typed out, softly faded in, or breathing"),
+    ("effect", ["Standard", "Typewriter", "Fade", "Glow", "Karaoke"],
+     "how each line appears — instant, typed out, faded in, breathing, or lit word by word"),
     ("style", ["Phrase", "Word"],
      "timing granularity — whole lines, or word-by-word (.wlrc)"),
 ]
@@ -46,7 +46,8 @@ def _accent(rgb) -> str:
 def _render(fields, sel, cursor, accent: str, cols: int, rows: int) -> str:
     dim = f"{_ESC}2m"
     bold = f"{_ESC}1m"
-    inner_w = 46
+    # The widest row (every effect chip); narrower terminals start at the edge.
+    inner_w = 72
     lines = []
     lines.append(f"{accent}{bold}∇ lyricsooo{_RESET}{dim}  ·  set the mood{_RESET}")
     lines.append("")

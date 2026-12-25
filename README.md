@@ -27,7 +27,7 @@ auto-follows whatever is playing, or pin it with `--player`.
 ## Contents
 
 - [Quick start](#quick-start)
-- [The three commands](#the-three-commands)
+- [The commands](#the-commands)
 - [Previews](#previews)
 - [Features](#features)
 - [Platform support](#platform-support)
@@ -35,6 +35,8 @@ auto-follows whatever is playing, or pin it with `--player`.
 - [Player backends](#player-backends)
 - [Colour sources](#colour-sources)
 - [Usage](#usage)
+- [Sync a song yourself](#sync-a-song-yourself)
+- [Lyrics in your status bar](#lyrics-in-your-status-bar)
 - [How your lyrics are stored](#how-your-lyrics-are-stored)
 - [Configuration](#configuration)
 - [Troubleshooting](#troubleshooting)
@@ -63,15 +65,22 @@ Missing lyrics are fetched and cached **on the fly** as each track plays.
 lyricsooo            # just works — fetches lyrics live as songs play
 ```
 
+No music at hand? See it run first:
+
+```bash
+lyricsooo --demo --reveal karaoke
+```
+
 ---
 
-## The three commands
+## The commands
 
 | Command           | What it does                                                          |
 | ----------------- | -------------------------------------------------------------------- |
 | `lyricsooo`       | Live, terminal block-letter visualizer synced to the active player.  |
 | `lyricsooo-fetch` | Batch-download synced lyrics from LRCLIB / syncedlyrics.              |
 | `lyricsooo-cook`  | Split long phrases; optionally convert to word-level (`.wlrc`).      |
+| `lyricsooo-tap`   | Sync a song's lyrics yourself by tapping Space along with it.        |
 
 Every command supports `--help`.
 
@@ -84,6 +93,8 @@ Every command supports `--help`.
 | :--- | :--- |
 | **Terminal Lyrics Visualizer** <br><br> The core visualizer rendering block-letter lyrics in the terminal. Custom fonts, dynamic resizing, ambient floating notes, and real-time player synchronization. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/image-preview.gif" width="450" alt="Terminal lyric visualizer" /> |
 | **Phrase-Level Playback** <br><br> Tracks the playing song line by line, matching vocal delivery. A phase-locked clock cancels player lag so lines land *with* the vocal. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/song-phrase-preview.gif" width="450" alt="Phrase-level lyric rendering" /> |
+| **Karaoke Sweep** <br><br> Words light up as they are sung, following real word timing when the lyrics have it and a syllable estimate when they don't. Shown with `--context`. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/karaoke-preview.gif" width="450" alt="Karaoke word sweep" /> |
+| **Lyric Cards** <br><br> Press `c` to save the line on screen as a picture in the album's colours, ready to share. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/card-preview.png" width="300" alt="A saved lyric card" /> |
 | **Glitch Track Announce** <br><br> Every track change opens with a short glitch burst — band tears, scrambling letters, chromatic flicker — that resolves into the album info card. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/switching-preview.gif" width="450" alt="Glitch track switching" /> |
 | **Dynamic Colour Tinting** <br><br> Extracts the dominant colour from the album artwork and tints the now-playing card and lyrics to match the song — or follow your desktop theme instead. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/colors-preview.png" width="450" alt="Album-art colour tinting" /> |
 | **Animated Ad-Break Screen** <br><br> Detects when Spotify plays an advertisement and shows an animated idle card, resuming lyrics immediately on the next song. | <img src="https://raw.githubusercontent.com/hamza-abdelmoumene/lyrics-tool/main/assets/ads-preview.gif" width="450" alt="Animated ad break screen" /> |
@@ -97,10 +108,17 @@ Every command supports `--help`.
 - **On-the-beat timing** — a phase-locked playback clock continuously eases onto
   the player's timeline and cancels reported-position lag, so lines land *with*
   the vocal, not behind it. Nudge live with `-`/`+` (saved), or set `--offset`.
-- **Four line-reveal effects** — `standard` (instant), `typewriter`
-  (char-by-char with a blinking cursor), `fade` (soft per-line fade-in) and
-  `glow` (the active line gently breathes). Pick with `--reveal`, or open the
+- **Five line-reveal effects** — `standard` (instant), `typewriter`
+  (char-by-char with a blinking cursor), `fade` (soft per-line fade-in), `glow`
+  (the active line gently breathes) and `karaoke` (words light up as they are
+  sung). Pick with `--reveal`, or open the
   themed **`--select`** picker to choose effect + style before you play.
+- **Every language** — accents are folded into the block letters, and lyrics in
+  Korean, Japanese, Arabic, Greek or any other script are set in your terminal's
+  own font, correctly measured and centred.
+- **Lyric cards** — press `c` to save the current line as an image.
+- **Status-bar output** — `--stream` feeds the synced line to Waybar, Polybar or
+  a script.
 - **Never blocks on the network** — lyrics for the playing track are fetched in
   the background, so the display stays responsive and track switches register
   instantly. An animated *finding lyrics* screen shows while it searches; a calm
@@ -118,7 +136,9 @@ Every command supports `--help`.
 - **Responsive, diffed renderer** — block letters wrap to fit and fall back to
   plain text when the window is tiny; repaints only when something changes, so a
   held line costs ~no CPU and never flickers.
-- **Offline word mode** and **custom fonts** (supply your own block font via JSON).
+- **Offline word mode**, an **auto-fitting font** that steps down before a long line
+  would overflow, and **custom fonts** (your own via JSON, or 500+ FIGlet fonts with
+  the `[fonts]` extra). Browse them with `lyricsooo --preview-fonts`.
 
 ## Platform support
 
@@ -157,7 +177,7 @@ pipx install "git+https://github.com/hamza-abdelmoumene/lyrics-tool.git"
 ```
 
 Then open a new terminal and run `lyricsooo --help`. The `lyricsooo`,
-`lyricsooo-fetch`, and `lyricsooo-cook` commands are now on your `PATH`.
+`lyricsooo-fetch`, `lyricsooo-cook` and `lyricsooo-tap` commands are now on your `PATH`.
 
 [pipx]: https://pipx.pypa.io/
 [uv]: https://docs.astral.sh/uv/
@@ -274,21 +294,61 @@ under your feet, no restart.
 lyricsooo-fetch --audio-dir ~/Music
 
 # 2. Prepare: split long phrases (add --wlrc for word-level)
-lyricsooo-cook --no-require-audio
+lyricsooo-cook
 
 # 3. Visualize, synced to the current track
 lyricsooo                       # phrase mode
 lyricsooo --wlrc                # word mode
-lyricsooo --reveal glow         # breathing active line
+lyricsooo --reveal karaoke      # words light up as they're sung
+lyricsooo --context             # previous + next line, dimly
 lyricsooo --player spotify      # pin to one player
 lyricsooo --select              # pick effect + style interactively
 ```
 
 Useful flags: `--player <name>` to pin a player, `--player-backend <name>` to
-force a backend, `--reveal {standard,typewriter,fade,glow}`, `--select` for the
+force a backend, `--reveal {standard,typewriter,fade,glow,karaoke}`, `--select` for the
 picker, `--color-source <src>`, `--no-cover-color` / `--no-notes` to strip
 effects, `--offset <sec>` to nudge sync (positive = earlier), `--banner-hold
-<sec>` for the title-card dwell. Press `Ctrl+C` to exit.
+<sec>` for the title-card dwell.
+
+While it runs:
+
+| Key | Does |
+| --- | ---- |
+| `-` / `+`, `0` | Slide the lyrics later / earlier, or reset. Remembered. |
+| `r` | Next reveal effect |
+| `x` | Previous and next line on / off |
+| `n` | Floating notes on / off |
+| `c` | Save the line as a card in `~/Pictures/lyricsooo` |
+| `?` | Show the keys |
+| `q` | Quit |
+
+## Sync a song yourself
+
+Many songs have their words online, but nobody has timed them. Play the song and
+run:
+
+```bash
+lyricsooo-tap              # finds the words of the playing song
+lyricsooo-tap words.txt    # or bring your own, one line per row
+```
+
+Press `Space` as each line starts. `b` takes the last one back and rewinds the
+song a little (on Linux). `s` saves, and `lyricsooo` uses the result from then on.
+
+## Lyrics in your status bar
+
+`lyricsooo --stream` prints the current line whenever it changes and nothing in
+between. `--stream json` adds the track, position and next line for scripts, and
+`--stream waybar` is a ready-made Waybar module:
+
+```json
+"custom/lyrics": {
+    "exec": "lyricsooo --stream waybar",
+    "return-type": "json",
+    "max-length": 60
+}
+```
 
 ## How your lyrics are stored
 
@@ -308,9 +368,10 @@ anything.
 
 ## Configuration
 
-Processing, visualizer and colour defaults can be set in a YAML file (see
-[`src/lyrics_tool/config_example.yaml`](src/lyrics_tool/config_example.yaml)) and
-passed with `--config path/to/config.yaml`. CLI flags override the file.
+Put your defaults in `~/.config/lyrics-tool/config.yaml` and every command picks
+them up (or keep the file anywhere and pass `--config PATH`). Start from
+[`config_example.yaml`](src/lyrics_tool/config_example.yaml), which lists every
+setting. Command-line flags override the file.
 
 ## Troubleshooting
 
@@ -319,10 +380,10 @@ passed with `--config path/to/config.yaml`. CLI flags override the file.
 | `lyricsooo: command not found` | Your `pipx`/`uv` bin dir isn't on `PATH`. Run `pipx ensurepath`, then **open a new terminal**. |
 | "no live-sync backend available" note | Install the backend for your OS: `playerctl` (Linux), `pipx install 'lyrics-tool[windows]'` (Windows), `brew install nowplaying-cli` (macOS). |
 | Lyrics don't move / no sync | A player must be running. Check the startup banner's backend line; try pinning with `--player spotify`. |
-| `no synced lyrics` for a track | That song has no synced lyrics on LRCLIB — playback continues normally. |
+| `no synced lyrics` for a track | Nobody has synced that song yet. Do it yourself in one listen with [`lyricsooo-tap`](#sync-a-song-yourself). |
 | Block letters look like boxes / no colour | Use a truecolor, UTF-8 terminal (Kitty, Alacritty, WezTerm, Windows Terminal, iTerm2, …). |
 | Cover tint missing | Some tracks/players expose no art (esp. streamed audio on Windows). Use `--color-source fixed:#RRGGBB` or a theme source (`pywal`/`caelestia`/`matugen`) instead. |
-| `ffprobe: not found` when processing | Install `ffmpeg`, or run `lyricsooo-cook --no-require-audio` to skip duration lookups. |
+| `ffprobe: not found` when processing | Install `ffmpeg`, or leave out `--audio-dir`: durations are then estimated. |
 
 ## Footprint
 

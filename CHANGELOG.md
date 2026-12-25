@@ -6,6 +6,55 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-25
+
+### Added
+- **Karaoke reveal** (`--reveal karaoke`): words light up as they are sung. Uses
+  real word timing from enhanced LRC when the file has it, and a syllable-based
+  estimate otherwise.
+- **`lyricsooo-tap`**: sync a song nobody has synced yet by pressing Space along
+  with it. Looks the words up on LRCLIB or takes a text file.
+- **Lyric cards**: press `c` to save the current line as an image in the album's
+  colours, in any script.
+- **`--stream [text|json|waybar]`**: the synced line for status bars and scripts.
+- **`--demo`**: try the visualizer with no player, music or network.
+- **`--context`**: the previous and next lines, dimly, above and below.
+- **Live keys**: `r` reveal, `x` context, `n` notes, `c` card, `?` help, `q` quit.
+- **Auto-fitting font** (`--font auto`, now the default): a long line steps down to
+  a compact font before giving up on block letters. Plus `shade`, `light` and
+  `plain` fonts, optional FIGlet fonts (`[fonts]` extra), `--preview-fonts` and
+  `--list-fonts`.
+- `~/.config/lyrics-tool/config.yaml` is read automatically.
+- `lyricsooo-fetch --yes` for unattended runs.
+
+### Fixed
+- **Lyrics in Korean, Japanese, Arabic, Cyrillic and other scripts showed an empty
+  screen.** They are now set in the terminal's own font, with wide characters
+  measured properly. Accented letters and curly quotes draw as block letters.
+- `lyricsooo-cook` skipped every file inside a subfolder, which is where
+  `lyricsooo-fetch` puts them, and processed nothing at all without extra flags.
+- `lyricsooo-cook --wlrc --audio-dir` crashed without librosa even when onset
+  detection was off, and `--no-split-commas` did nothing.
+- `lyricsooo --config` was accepted and ignored.
+- Lines with several timestamps (`[00:10][00:50]chorus`), word tags, `[offset:]`,
+  whole-second stamps, a byte-order mark or a non-UTF-8 encoding were dropped,
+  garbled or crashed the visualizer.
+- A plain-text match on LRCLIB hid the synced version of the same song, and search
+  ignored the track's length.
+- MP3 tags were never read, so `lyricsooo-fetch` always guessed from the filename.
+- Local files with spaces or other escaped characters in their path weren't found.
+- Two songs with the same title in a row ("Intro") kept the first one's lyrics.
+- Holding `+` / `-` registered only the first press.
+- Titles with a dot ("Mr. Brightside") could pick up another song's lyrics.
+- A dropped connection marked a song as having no lyrics until restart.
+- The block letter `I` looked exactly like `]`, and `1,000` was split at its comma.
+- With a custom `--lrc-dir`, a stray `raw` folder appeared next to it.
+
+### Changed
+- The visualizer runs on the terminal's alternate screen, so quitting (or closing
+  the terminal) brings your scrollback back untouched.
+- `lyricsooo-fetch` no longer asks for thread counts; use the flags or the config.
+
 ## [0.2.4] — 2026-09-30
 
 ### Added
@@ -129,7 +178,8 @@ Initial public release.
   `fixed:`/`file:`), zero-config XDG data directories, and a stubbed-player test
   suite that runs with no playerctl, audio, or network.
 
-[Unreleased]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/hamza-abdelmoumene/lyrics-tool/compare/v0.2.1...v0.2.2

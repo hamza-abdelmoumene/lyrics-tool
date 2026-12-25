@@ -64,18 +64,19 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Load config, then let CLI args override
-    try:
-        from .config import Config
-        cfg = Config(args.config).processor
-    except ImportError:
-        cfg = None
+    from .config import load_config
+    cfg = load_config(args.config, parser).processor
 
-    max_phrase_duration = args.max_phrase_duration or (cfg.max_phrase_duration if cfg else 2.5)
-    min_phrase_duration = args.min_phrase_duration or (cfg.min_phrase_duration if cfg else 0.3)
-    max_words_per_phrase = args.max_words or (cfg.max_words_per_phrase if cfg else 8)
-    split_on_commas = not args.no_split_commas
-    use_onset_detection = args.onset_detection or (cfg.use_onset_detection if cfg else False)
-    require_audio = not args.no_require_audio
+    def pick(flag, default):
+        return default if flag is None else flag   # an explicit 0 is a real choice
+
+    max_phrase_duration = pick(args.max_phrase_duration, cfg.max_phrase_duration)
+    min_phrase_duration = pick(args.min_phrase_duration, cfg.min_phrase_duration)
+    max_words_per_phrase = pick(args.max_words, cfg.max_words_per_phrase)
+    split_on_commas = cfg.split_on_commas and not args.no_split_commas
+    use_onset_detection = args.onset_detection or cfg.use_onset_detection
+    # Audio can only be required if we were told where to look for it.
+    require_audio = bool(args.audio_dir) and not args.no_require_audio
     verbose = not args.quiet
 
     try:
@@ -84,7 +85,8 @@ def main():
         print(f"Error: could not import processor module — {e}")
         return 1
 
-    lrc_files = list(lrc_dir.glob('*.lrc'))
+    # lyricsooo-fetch mirrors the music library's folders, so look inside them too.
+    lrc_files = sorted(lrc_dir.rglob('*.lrc'))
 
     if not lrc_files:
         print(f"No .lrc files found in '{lrc_dir}'")
@@ -123,6 +125,8 @@ def main():
             output_wlrc=args.wlrc,
             use_onset_detection=use_onset_detection,
             verbose=verbose,
+            onset_blend_factor=cfg.onset_blend_factor,
+            output_subdir=lrc_path.parent.relative_to(lrc_dir),
         )
         if result is True:
             success += 1

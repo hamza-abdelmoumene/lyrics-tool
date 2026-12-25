@@ -28,6 +28,7 @@ import threading
 import time
 from pathlib import Path
 from typing import List, Optional
+from urllib.parse import unquote, urlparse
 
 from .base import NowPlaying, PlayerBackend
 
@@ -428,11 +429,18 @@ class PlayerctlBackend(PlayerBackend):
             return result.stdout.strip() or None
         return None
 
+    def seek(self, position: float) -> bool:
+        """Set the absolute position (``playerctl position <seconds>``)."""
+        result = self._run_playerctl(["position", f"{max(0.0, position):.3f}"])
+        self._on_event()   # read the real position again right away
+        return result is not None and result.returncode == 0
+
     def audio_file(self) -> Optional[Path]:
         """Local file backing the track, from ``xesam:url`` (``file://…``)."""
         result = self._run_playerctl(["metadata", "--format", "{{xesam:url}}"])
         if result is not None and result.returncode == 0:
             url = result.stdout.strip()
             if url.startswith("file://"):
-                return Path(url[7:])
+                # MPRIS URLs are percent-encoded: "My%20Song.flac" is "My Song.flac".
+                return Path(unquote(urlparse(url).path))
         return None

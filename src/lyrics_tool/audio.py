@@ -3,12 +3,14 @@ Audio file utilities
 Shared by all tools in the lyrics-tool package
 """
 import os
+from glob import escape
 import subprocess
 from pathlib import Path
 from typing import Optional, List
 
 # Supported audio extensions
-AUDIO_EXTENSIONS = {'.mp3', '.flac', '.m4a', '.ogg', '.opus', '.wav', '.wma', '.aac'}
+AUDIO_EXTENSIONS = {'.mp3', '.flac', '.m4a', '.ogg', '.oga', '.opus', '.wav', '.wma', '.aac',
+                    '.aiff', '.ape', '.wv', '.mka'}
 
 
 def get_audio_duration(audio_path: Path) -> Optional[float]:
@@ -45,8 +47,9 @@ def find_audio_for_lrc(lrc_path: Path, audio_dir: Path) -> Optional[Path]:
             return audio_path
     
     # Try recursive search
+    # (escaped: a name like "Song [Live]" is not a glob pattern)
     for ext in AUDIO_EXTENSIONS:
-        matches = list(audio_dir.rglob(f"{base_name}{ext}"))
+        matches = list(audio_dir.rglob(f"{escape(base_name)}{ext}"))
         if matches:
             return matches[0]
     
@@ -88,27 +91,34 @@ def find_lrc_for_audio(audio_path: Path, lrc_dir: Path,
     
     extension = '.wlrc' if is_wlrc else '.lrc'
     
-    # Try exact match with audio filename
-    lrc_exact = audio_path.with_suffix(extension)
-    if lrc_exact.exists():
-        return lrc_exact
-    
+    # A real file on disk has a suffix to swap; a streamed track is only a title,
+    # and "Mr. Brightside" must not be mistaken for a file called "Mr".
+    local = audio_path.is_absolute() or audio_path.suffix.lower() in AUDIO_EXTENSIONS
+    stem = audio_path.stem if local else str(audio_path)
+
+    # Lyrics sitting right next to the audio file win.
+    if local:
+        lrc_exact = audio_path.with_suffix(extension)
+        if lrc_exact.exists():
+            return lrc_exact
+
     # Try in lrc_dir with same filename
-    lrc_in_dir = lrc_dir / f"{audio_path.stem}{extension}"
-    if lrc_in_dir.exists():
-        return lrc_in_dir
+    if '/' not in stem:
+        lrc_in_dir = lrc_dir / f"{stem}{extension}"
+        if lrc_in_dir.exists():
+            return lrc_in_dir
     
     # Try artist - title format
     if artist and title:
         normalized_target = normalize(f"{artist}{title}")
-        for lrc_file in lrc_dir.rglob(f"*{extension}"):
+        for lrc_file in lrc_dir.rglob(f"*{extension}") if normalized_target else ():
             normalized_file = normalize(lrc_file.stem)
             if normalized_file == normalized_target:
                 return lrc_file
     
     # Try fuzzy match with filename
-    audio_normalized = normalize(audio_path.stem)
-    for lrc_file in lrc_dir.rglob(f"*{extension}"):
+    audio_normalized = normalize(stem)
+    for lrc_file in lrc_dir.rglob(f"*{extension}") if audio_normalized else ():
         lrc_normalized = normalize(lrc_file.stem)
         if lrc_normalized == audio_normalized:
             return lrc_file

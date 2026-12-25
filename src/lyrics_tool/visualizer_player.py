@@ -20,7 +20,7 @@ PlayerState = NowPlaying
 __all__ = [
     "PlayerState", "is_ad", "backend_names", "backend_name", "set_backend",
     "set_player", "set_ignored", "get_state", "get_art_url",
-    "get_audio_file_info", "get_track_full",
+    "get_audio_file_info", "get_track_full", "seek",
 ]
 
 # The active backend, chosen once at import from the platform + environment.
@@ -66,3 +66,8 @@ def get_audio_file_info() -> Optional[Path]:
 def get_track_full() -> Optional[Tuple[str, str, Optional[str], Optional[float]]]:
     """``(artist, title, album, duration)`` for an exact LRCLIB lookup, or ``None``."""
     return _backend.track_full()
+
+
+def seek(position: float) -> bool:
+    """Jump the player to ``position`` seconds; False when it can't be done."""
+    return _backend.seek(position)

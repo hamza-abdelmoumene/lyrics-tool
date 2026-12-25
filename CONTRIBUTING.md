@@ -32,7 +32,7 @@ source .venv/bin/activate
 pip install -e '.[dev]'
 ```
 
-This registers the `lyricsooo`, `lyricsooo-fetch`, and `lyricsooo-cook`
+This registers the `lyricsooo`, `lyricsooo-fetch`, `lyricsooo-cook` and `lyricsooo-tap`
 commands in your virtualenv.
 
 ## Running the checks
@@ -56,6 +56,7 @@ src/lyrics_tool/
 ├── cli_visualizer.py      # `lyricsooo` entry point (argument parsing)
 ├── cli_fetch.py           # `lyricsooo-fetch`
 ├── cli_cook.py            # `lyricsooo-cook`
+├── cli_tap.py             # `lyricsooo-tap`
 ├── visualizer_main.py     # the display loop + background position monitor
 ├── visualizer_display.py  # block-letter rendering, tinting, diff paint
 ├── visualizer_player.py   # thin facade over the selected player backend

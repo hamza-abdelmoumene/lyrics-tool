@@ -5,7 +5,7 @@ import json
 import yaml
 from pathlib import Path
 from typing import Any, Dict, Optional
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 
 @dataclass
@@ -22,12 +22,16 @@ class ProcessorConfig:
 @dataclass
 class VisualizerConfig:
     """Configuration for LRC visualizer"""
-    default_font: str = "block"
+    default_font: str = "auto"
     refresh_rate: float = 0.05
-    word_display_time: float = 0.3
-    transition_style: str = "instant"
+    reveal: str = "standard"
+    word_mode: bool = False
+    notes: bool = True
+    context: bool = False
+    banner_hold: float = 1.5
+    offset: float = 0.0
+    player: Optional[str] = None
     colors_enabled: bool = True
-    clear_screen: bool = True
 
 
 @dataclass
@@ -74,33 +78,29 @@ class Config:
     def load(self, config_file: Path):
         """Load configuration from YAML or JSON file"""
         if config_file.suffix in ['.yaml', '.yml']:
-            with open(config_file, 'r') as f:
+            with open(config_file, 'r', encoding='utf-8') as f:
                 data = yaml.safe_load(f)
         elif config_file.suffix == '.json':
-            with open(config_file, 'r') as f:
+            with open(config_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
         else:
             raise ValueError(f"Unsupported config file format: {config_file.suffix}")
+        self.update(data)
 
-        if 'processor' in data:
-            for key, value in data['processor'].items():
-                if hasattr(self.processor, key):
-                    setattr(self.processor, key, value)
-
-        if 'visualizer' in data:
-            for key, value in data['visualizer'].items():
-                if hasattr(self.visualizer, key):
-                    setattr(self.visualizer, key, value)
-
-        if 'theme' in data:
-            for key, value in data['theme'].items():
-                if hasattr(self.theme, key):
-                    setattr(self.theme, key, value)
-
-        if 'puller' in data:
-            for key, value in data['puller'].items():
-                if hasattr(self.puller, key):
-                    setattr(self.puller, key, value)
+    def update(self, data: Optional[Dict[str, Any]]):
+        """Merge ``data`` in. Unknown keys are ignored; null keeps the default."""
+        if data is None:      # an empty file is a valid, empty config
+            return
+        if not isinstance(data, dict):
+            raise ValueError("the top level must be a mapping of sections")
+        for name in ('processor', 'visualizer', 'theme', 'puller'):
+            section = getattr(self, name)
+            values = data.get(name) or {}
+            if not isinstance(values, dict):
+                raise ValueError(f"'{name}' must be a mapping")
+            for key, value in values.items():
+                if hasattr(section, key) and value is not None:
+                    setattr(section, key, value)
 
     def save(self, config_file: Path):
         """Save configuration to YAML or JSON file"""
@@ -131,25 +131,26 @@ class Config:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Config':
         config = cls()
-
-        if 'processor' in data:
-            for key, value in data['processor'].items():
-                if hasattr(config.processor, key):
-                    setattr(config.processor, key, value)
-
-        if 'visualizer' in data:
-            for key, value in data['visualizer'].items():
-                if hasattr(config.visualizer, key):
-                    setattr(config.visualizer, key, value)
-
-        if 'theme' in data:
-            for key, value in data['theme'].items():
-                if hasattr(config.theme, key):
-                    setattr(config.theme, key, value)
-
-        if 'puller' in data:
-            for key, value in data['puller'].items():
-                if hasattr(config.puller, key):
-                    setattr(config.puller, key, value)
-
+        config.update(data)
         return config
+
+
+def load_config(path: Optional[Path], parser) -> Config:
+    """Config for a command: ``--config``, else the user's own file, else defaults.
+
+    Reports a missing or broken file through ``parser.error`` rather than a
+    traceback; a config the user asked for must never be skipped silently.
+    """
+    from .paths import config_file
+
+    if path is None:
+        path = config_file()
+        if not path.exists():
+            return Config()
+    elif not path.exists():
+        parser.error(f"config file {path} does not exist")
+    try:
+        return Config(path)
+    except (ValueError, OSError, yaml.YAMLError) as e:
+        parser.error(f"could not read {path}: {e}")
+        raise   # unreachable: parser.error exits

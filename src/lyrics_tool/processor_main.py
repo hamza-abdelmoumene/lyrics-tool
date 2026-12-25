@@ -30,7 +30,8 @@ def count_syllables(word: str) -> int:
     return max(1, syllable_count)
 
 
-def detect_onset_positions(audio_path: Path, start_time: float, end_time: float, num_words: int) -> List[float]:
+def detect_onset_positions(audio_path: Path, start_time: float, end_time: float, num_words: int,
+                           blend_factor: float = 0.5) -> List[float]:
     """
     Detect actual onset positions within the phrase.
     Returns relative timestamps (0.0 to 1.0) for each word position.
@@ -61,7 +62,6 @@ def detect_onset_positions(audio_path: Path, start_time: float, end_time: float,
         normalized_onsets = [max(0.0, min(1.0, pos / phrase_duration)) for pos in onset_positions]
 
         even_distribution = [i / num_words for i in range(num_words)]
-        blend_factor = 0.5
 
         return [
             even_distribution[i] * (1 - blend_factor) + normalized_onsets[i] * blend_factor
@@ -69,14 +69,20 @@ def detect_onset_positions(audio_path: Path, start_time: float, end_time: float,
         ]
 
     except ImportError:
-        raise SystemExit("[Error] librosa is required for onset detection. Install it with: pip install librosa --break-system-packages")
+        raise SystemExit("[Error] librosa is required for onset detection. "
+                         "Install it with: pipx install 'lyrics-tool[onset]'")
     except Exception as e:
         print(f"[Warning] Onset detection failed: {e}")
         return [i / num_words for i in range(num_words)]
 
 
-def phrases_to_words(phrases: List[Dict], audio_path: Optional[Path] = None) -> List[Dict]:
-    """Convert phrase-level to word-level timing using onset-based positioning"""
+def phrases_to_words(phrases: List[Dict], audio_path: Optional[Path] = None,
+                     blend_factor: float = 0.5) -> List[Dict]:
+    """Convert phrase-level to word-level timing.
+
+    Uses the source's own word timing when it has any (enhanced LRC), onsets
+    detected in ``audio_path`` when one is given, and an even spread otherwise.
+    """
     words = []
 
     for i, phrase in enumerate(phrases):
@@ -85,6 +91,10 @@ def phrases_to_words(phrases: List[Dict], audio_path: Optional[Path] = None) -> 
 
         if not phrase_words:
             # Guard against empty/whitespace phrases (division-by-zero below)
+            continue
+
+        if phrase.get('words'):
+            words.extend({'timestamp': t, 'text': w} for t, w in phrase['words'])
             continue
 
         if i + 1 < len(phrases):
@@ -96,7 +106,8 @@ def phrases_to_words(phrases: List[Dict], audio_path: Optional[Path] = None) -> 
         phrase_duration = phrase_end - phrase_start
 
         if audio_path and audio_path.exists():
-            onset_positions = detect_onset_positions(audio_path, phrase_start, phrase_end, len(phrase_words))
+            onset_positions = detect_onset_positions(audio_path, phrase_start, phrase_end, len(phrase_words),
+                                                     blend_factor)
         else:
             onset_positions = [j / len(phrase_words) for j in range(len(phrase_words))]
 
@@ -109,12 +120,33 @@ def phrases_to_words(phrases: List[Dict], audio_path: Optional[Path] = None) -> 
     return words
 
 
+def _retime(line: Dict, chunks: List[Dict]) -> List[Dict]:
+    """Give ``chunks`` of ``line`` its real word timing, when the source had it.
+
+    Splitting estimates when each chunk starts from its share of the words;
+    enhanced LRC knows, so prefer that and keep the words with their chunk.
+    """
+    timed = line.get('words')
+    if not timed:
+        return chunks
+    at = 0
+    for chunk in chunks:
+        texts = chunk['text'].split()
+        own = timed[at:at + len(texts)]
+        at += len(texts)
+        if len(own) == len(texts):
+            chunk['words'] = [(t, w) for (t, _), w in zip(own, texts)]
+            chunk['timestamp'] = own[0][0]
+    return chunks
+
+
 def process_long_phrases(
     lines: List[Dict],
     total_duration: float,
     max_phrase_duration: float = 2.5,
     min_phrase_duration: float = 0.3,
-    max_words_per_phrase: int = 8
+    max_words_per_phrase: int = 8,
+    split_on_commas: bool = True,
 ) -> List[Dict]:
     """Process LRC lines, splitting phrases that are too long or have commas"""
     from .processor_splitter import split_phrase_intelligently
@@ -129,23 +161,26 @@ def process_long_phrases(
 
         actual_duration = next_timestamp - line['timestamp']
 
-        if actual_duration < min_phrase_duration:
+        # Too short to read is a timing glitch, except as the closing line, whose
+        # length is only a guess (``total_duration`` may be off).
+        if actual_duration < min_phrase_duration and i + 1 < len(lines):
             continue
 
-        has_commas = ',' in line['text']
+        has_commas = split_on_commas and any(
+            w.endswith(',') for w in line['text'].split())
         should_split = (has_commas or
                        (actual_duration > max_phrase_duration and
                         len(line['text'].split()) > max_words_per_phrase))
 
         if should_split:
-            result.extend(split_phrase_intelligently(
+            result.extend(_retime(line, split_phrase_intelligently(
                 line['text'],
-                actual_duration,
+                max(actual_duration, 0.0),
                 line['timestamp'],
                 max_phrase_duration,
                 max_words_per_phrase,
-                True
-            ))
+                split_on_commas,
+            )))
         else:
             result.append(line)
 
@@ -164,7 +199,9 @@ def process_lrc_file(
     overwrite: bool = False,
     output_wlrc: bool = False,
     use_onset_detection: bool = False,
-    verbose: bool = True
+    verbose: bool = True,
+    onset_blend_factor: float = 0.5,
+    output_subdir: Path = Path(),
 ) -> bool:
     """Process a single LRC file"""
     from .parser import parse_lrc, write_lrc
@@ -176,7 +213,7 @@ def process_lrc_file(
         print(f"{'='*60}")
 
     output_filename = lrc_path.stem + '.wlrc' if output_wlrc else lrc_path.name
-    output_path = output_dir / output_filename
+    output_path = output_dir / output_subdir / output_filename
 
     if output_path.exists() and not overwrite:
         if verbose:
@@ -215,18 +252,20 @@ def process_lrc_file(
             print(f"[Estimate] Using: {duration:.2f}s")
 
     processed = process_long_phrases(
-        lines, duration, max_phrase_duration, min_phrase_duration, max_words_per_phrase
+        lines, duration, max_phrase_duration, min_phrase_duration, max_words_per_phrase,
+        split_on_commas,
     )
     if verbose:
         print(f"[Phrases] {len(lines)} → {len(processed)} lines")
 
     if output_wlrc:
-        processed = phrases_to_words(processed, audio_path)
+        processed = phrases_to_words(
+            processed, audio_path if use_onset_detection else None, onset_blend_factor)
         if verbose:
             print(f"[Words] Converted to {len(processed)} word-level lines")
 
     header_comments = [
-        "Processed by lrc-smart-processor.py",
+        "Processed by lyricsooo-cook",
         f"Max phrase duration: {max_phrase_duration}s",
         f"Total lines: {len(processed)}"
     ]

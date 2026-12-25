@@ -24,8 +24,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from lyrics_tool import visualizer_display as vd  # noqa: E402
+from lyrics_tool.card import save_card  # noqa: E402
 from lyrics_tool.effects import NoteField  # noqa: E402
 from lyrics_tool.fonts import get_font  # noqa: E402
+from lyrics_tool.karaoke import progress, word_edges  # noqa: E402
 
 # ── canvas / theme ───────────────────────────────────────────────────────────
 COLS, ROWS = 84, 24
@@ -239,6 +241,32 @@ def build_phrase_gif():
     save_gif(frames, "song-phrase-preview.gif", duration=260)
 
 
+def build_karaoke_gif():
+    accent = (232, 190, 110)   # gold, as in --demo
+    lines = ["let the evening sing", "a window turned gold", "we hummed it back"]
+    frames, t = [], 0.0
+    for i, text in enumerate(lines):
+        start, end = i * 2.6, (i + 1) * 2.6
+        edges = word_edges(text.split(), start, end)
+        while t < end:
+            vd._render_cache.clear()
+            layout = vd.layout_text(text, BLOCK)
+            frame, shades = vd._add_context(
+                layout.frame, lines[i - 1] if i else "", lines[(i + 1) % len(lines)], COLS)
+            frames.append(vd._compose_lyric(
+                frame, _notes(t), accent, vd.sung_columns(layout, progress(edges, t)), shades))
+            t += 0.14
+    save_gif(frames, "karaoke-preview.gif", label="lyricsooo --reveal karaoke --context", duration=140)
+
+
+def build_card_png():
+    path = save_card("the radio hummed a lower key", "Vesper Lake", "Lantern Weather", BLOCK,
+                     bg=(70, 60, 170), accent=(180, 200, 255), directory=ASSETS)
+    Image.open(path).resize((600, 600), Image.Resampling.LANCZOS).save(ASSETS / "card-preview.png")
+    path.unlink()
+    print("  wrote card-preview.png")
+
+
 def build_switching_gif():
     bg, fg = (122, 54, 140), (240, 236, 246)   # cover-tinted card
     artist, title = "AURORA SKIES", "MIDNIGHT"
@@ -274,6 +302,8 @@ def main():
     print(f"Font: {FONT.path}  cell={CELL_W}x{CELL_H}  canvas={COLS}x{ROWS}")
     build_visualizer_gif()
     build_phrase_gif()
+    build_karaoke_gif()
+    build_card_png()
     build_switching_gif()
     build_colors_png()
     build_ads_gif()
