@@ -19,6 +19,7 @@ depends=(
 optdepends=(
   'playerctl: live player sync for the visualizer (lyricsooo)'
   'ffmpeg: read audio durations when processing (lyricsooo-cook)'
+  'python-pyfiglet: hundreds of extra art fonts'
 )
 makedepends=('git' 'python-build' 'python-installer' 'python-wheel' 'python-setuptools')
 provides=('lyrics-tool')
