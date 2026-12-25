@@ -59,5 +59,6 @@ cp packaging/aur-git/{PKGBUILD,.SRCINFO} ~/aur/lyrics-tool-git/ && \
   git -C ~/aur/lyrics-tool-git commit -am "lyrics-tool-git <new-ver>" && git -C ~/aur/lyrics-tool-git push
 ```
 
-- `python-syncedlyrics` may only be available from the AUR; the rest of the
-  runtime dependencies are in the official repositories.
+- Every hard dependency is in the official repositories. `python-syncedlyrics` is
+  AUR-only and its build runs tests against live services that fail at times, so it
+  is an optional dependency: a hiccup there must not block installing lyrics-tool.

@@ -15,9 +15,9 @@ depends=(
   'python-mutagen'
   'python-yaml'
   'python-pillow'
-  'python-syncedlyrics'   # from the AUR if not in the official repos
 )
 optdepends=(
+  'python-syncedlyrics: more lyric sources when LRCLIB has none (AUR)'
   'playerctl: live player sync for the visualizer (lyricsooo)'
   'ffmpeg: read audio durations when processing (lyricsooo-cook)'
   'python-pyfiglet: hundreds of extra art fonts'
@@ -25,7 +25,7 @@ optdepends=(
 makedepends=('python-build' 'python-installer' 'python-wheel' 'python-setuptools')
 checkdepends=('python-pytest')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('01070f2177c82f229f8267f33c0589734ca324653012f87f133425382336a55a')
+sha256sums=('f506ac60e026c93318f6216f90d7c98b1dad645bc1176f8f2392e9298226c122')
 
 build() {
   cd "$pkgname-$pkgver"
