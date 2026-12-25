@@ -25,13 +25,13 @@ def main():
                              '(default: ~/.local/share/lyrics-tool/lyrics/processed)')
     parser.add_argument('--audio-dir', type=Path,
                         help='Directory containing audio files')
-    parser.add_argument('--wlrc', action='store_true',
+    parser.add_argument('--wlrc', action='store_true', default=None,
                         help='LRC files are word-level (WLRC format)')
-    parser.add_argument('--font', type=str, default='auto',
+    parser.add_argument('--font', type=str, default=None,
                         help="Art font: 'auto' (default — biggest built-in that "
                              "fits, so a long line steps down to a compact font "
                              "instead of plain text), 'block', 'shade', 'light', "
-                             "'compact', or any FIGlet font if pyfiglet is "
+                             "'compact', 'plain', or any FIGlet font if pyfiglet is "
                              "installed. See them with --preview-fonts.")
     parser.add_argument('--preview-fonts', nargs='?', const='Lyrics', default=None,
                         metavar='TEXT',
@@ -41,9 +41,9 @@ def main():
                         help='List available font names (one per line) and exit.')
     parser.add_argument('--custom-fonts', type=Path,
                         help='Path to custom fonts JSON file')
-    parser.add_argument('--refresh-rate', type=float, default=0.05,
+    parser.add_argument('--refresh-rate', type=float, default=None,
                         help='Display refresh rate in seconds (default: 0.05)')
-    parser.add_argument('--offset', type=float, default=0.0,
+    parser.add_argument('--offset', type=float, default=None,
                         help='Lyric sync offset in seconds: positive shows '
                              'lyrics earlier, negative later. Default 0 matches '
                              'the desktop media widget exactly. Stacks with any '
@@ -80,25 +80,37 @@ def main():
                              "(Linux/MPRIS), 'smtc' (Windows), 'nowplaying-cli' "
                              "(macOS). Default: auto-detect for your OS. Also "
                              "settable via $LYRICSOOO_PLAYER_BACKEND.")
-    parser.add_argument('--banner-hold', type=float, default=1.5,
+    parser.add_argument('--banner-hold', type=float, default=None,
                         help='Seconds the settled song-title card stays up on a '
                              'track switch before lyrics take over, timed after '
                              'the glitch resolves (default: 1.5)')
     parser.add_argument('--reveal', type=str, default=None,
-                        choices=['standard', 'typewriter', 'fade', 'glow'],
+                        choices=['standard', 'typewriter', 'fade', 'glow', 'karaoke'],
                         help='Line reveal effect (all optional, one at a time): '
                              "'standard' (instant), 'typewriter' (char-by-char), "
                              "'fade' (soft fade-in per line), 'glow' (the active "
-                             "line gently breathes). Default: standard.")
+                             "line gently breathes), 'karaoke' (words light up as "
+                             "they are sung). Default: standard.")
+    parser.add_argument('--context', action='store_true', default=None,
+                        help='Show the previous and next line dimly above and below')
+    parser.add_argument('--stream', nargs='?', const='text', default=None,
+                        choices=['text', 'json', 'waybar'], metavar='FORMAT',
+                        help='Print the current lyric whenever it changes instead of '
+                             "drawing it: 'text' (default), 'json', or 'waybar' for a "
+                             'status-bar module')
+    parser.add_argument('--demo', action='store_true',
+                        help='Play an invented song on a loop: no player, music or '
+                             'network needed')
     parser.add_argument('--typewriter', action='store_true',
                         help='Shorthand for --reveal typewriter (phrase-level '
                              'mode only; ignored with --wlrc).')
     parser.add_argument('--select', action='store_true',
                         help='Interactive picker before starting: choose the reveal '
-                             'effect (standard/typewriter/fade/glow) and style '
+                             'effect (standard/typewriter/fade/glow/karaoke) and style '
                              '(phrase/word).')
     parser.add_argument('--config', type=Path,
-                        help='Path to config.yaml')
+                        help='Path to config.yaml '
+                             '(default: ~/.config/lyrics-tool/config.yaml if it exists)')
 
     args = parser.parse_args()
 
@@ -124,18 +136,40 @@ def main():
                 print(row)
         return 0
 
+    from .config import load_config
+    from .effects import REVEALS
+    cfg = load_config(args.config, parser)
+    view, theme = cfg.visualizer, cfg.theme
+
+    def pick(flag, default):
+        return default if flag is None else flag
+
+    font_name = pick(args.font, view.default_font)
+    if args.refresh_rate is not None and args.refresh_rate <= 0:
+        parser.error('--refresh-rate must be greater than 0')
+
     # Reveal effect + style may be set by flags now and overridden by the --select
     # picker once the colour source is known (so the card is themed). Resolved
     # below. --reveal wins; --typewriter is a legacy shorthand for it.
-    reveal = args.reveal or ('typewriter' if args.typewriter else 'standard')
-    wlrc = args.wlrc
+    reveal = args.reveal or ('typewriter' if args.typewriter else view.reveal)
+    if reveal not in REVEALS:
+        parser.error(f"unknown reveal {reveal!r} in the config file "
+                     f"(choose from {', '.join(REVEALS)})")
+    wlrc = pick(args.wlrc, view.word_mode)
 
     # Resolve the lyrics directory. With no --lrc-dir we use the shared default
     # location and create it if missing, so a fresh install runs immediately:
     # the visualizer fetches and caches lyrics on the fly as tracks play.
-    if args.lrc_dir is None:
+    if args.demo:
+        import tempfile
+        from .players.demo import DemoBackend
+        demo_dir = tempfile.TemporaryDirectory(prefix='lyricsooo-demo-')
+        lrc_dir = Path(demo_dir.name)
+        DemoBackend.write_lyrics(lrc_dir)
+        args.player_backend = 'demo'
+    elif args.lrc_dir is None:
         lrc_dir = ensure_dir(processed_dir())
-        if not any(lrc_dir.iterdir()):
+        if not args.stream and not any(lrc_dir.iterdir()):
             print(f"No cached lyrics yet in {lrc_dir}.")
             print("They'll be fetched automatically as tracks play.")
             print("Tip: bulk-download in advance with  lyricsooo-fetch --audio-dir ~/Music")
@@ -170,19 +204,30 @@ def main():
               file=sys.stderr)
 
     # Follow a specific player, or auto-detect the active one (Spotify/local).
-    set_player(args.player)
+    set_player(args.player or view.player)
     # Skip browsers on auto-detect (default) unless the user customises the list.
     if args.ignore_player is not None:
         set_ignored(args.ignore_player)
 
-    # Resolve the colour source. Precedence: CLI flag > env var > default 'art'.
+    offset = pick(args.offset, view.offset)
+    if args.stream:
+        from .stream import run_stream
+        return run_stream(lrc_dir, args.stream, is_wlrc=wlrc, sync_offset=offset)
+
+    # Resolve the colour source. Precedence: CLI flag > env var > config > default 'art'.
     # The env var lets a rice / shell rc pin a system-wide default (e.g.
     #   export LYRICSOOO_COLOR_SOURCE=pywal) without touching every launch.
     import os
-    cover_color = not args.no_cover_color
-    source = args.color_source or os.environ.get('LYRICSOOO_COLOR_SOURCE') or 'art'
-    theme_file = str(args.theme_file) if args.theme_file else None
-    color_provider = make_color_provider(source, theme_file=theme_file) if cover_color else None
+    cover_color = view.colors_enabled and not args.no_cover_color
+    source = args.color_source or os.environ.get('LYRICSOOO_COLOR_SOURCE')
+    if not source:
+        # No album art in the demo, so give it a colour of its own.
+        source = 'fixed:#e8be6e' if args.demo else theme.color_source
+    theme_file = str(args.theme_file) if args.theme_file else theme.theme_file
+    color_provider = make_color_provider(
+        source, theme_file=theme_file, lyric_key=theme.lyric_key,
+        card_bg_key=theme.card_bg_key, card_fg_key=theme.card_fg_key,
+    ) if cover_color else None
 
     # Load custom fonts if provided
     if args.custom_fonts:
@@ -194,7 +239,7 @@ def main():
             if not name.startswith('_'):  # skip comment keys
                 register_font(name, data)
 
-    font_data = get_font(args.font)
+    font_data = get_font(font_name)
 
     # Optional interactive picker (themed with the resolved colour source).
     if args.select:
@@ -203,17 +248,16 @@ def main():
         accent = _c.lyric if (_c and _c.lyric) else (219, 199, 102)
         picks = choose(accent, reveal=reveal, wlrc=wlrc)
         reveal, wlrc = picks['reveal'], picks['wlrc']
-    if reveal == 'typewriter' and wlrc:
-        reveal = 'standard'  # typewriter is a phrase-mode reveal; word mode wins
+    if reveal in ('typewriter', 'karaoke') and wlrc:
+        reveal = 'standard'  # these play out across a phrase; word mode wins
 
     print("Starting LRC visualizer...")
     print(f"LRC directory: {lrc_dir}")
-    print(f"Font: {args.font}")
+    print(f"Font: {font_name}")
     print(f"Player backend: {backend_name()}")
     if cover_color:
         print(f"Colour source: {source}")
-    print("Sync: press  -  /  +  to slide lyrics later / earlier · 0 to reset (saved)")
-    print("Press Ctrl+C to exit")
+    print("Press ? for the keys, q or Ctrl+C to exit")
     print()
 
     try:
@@ -222,17 +266,18 @@ def main():
             audio_dir=args.audio_dir,
             is_wlrc=wlrc,
             font_data=font_data,
-            refresh_rate=args.refresh_rate,
-            sync_offset=args.offset,
+            refresh_rate=pick(args.refresh_rate, view.refresh_rate),
+            sync_offset=offset,
             cover_color=cover_color,
-            notes=not args.no_notes,
-            banner_hold=args.banner_hold,
+            notes=view.notes and not args.no_notes,
+            banner_hold=pick(args.banner_hold, view.banner_hold),
             reveal=reveal,
             color_provider=color_provider,
+            context=pick(args.context, view.context),
         )
     except KeyboardInterrupt:
-        print("\nExiting...")
-        return 0
+        pass
+    return 0
 
 
 if __name__ == '__main__':

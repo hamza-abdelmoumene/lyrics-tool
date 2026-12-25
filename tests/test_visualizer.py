@@ -76,8 +76,9 @@ class VisualizerLoopTest(unittest.TestCase):
                               find_lrc or (lambda *a, **k: None)),
             mock.patch.object(vm, "fetch_lyrics_on_the_fly",
                               fetch or (lambda *a, **k: None)),
-            mock.patch.object(pr, "parse_lrc_simple",
-                              parse_lines or (lambda p: [])),
+            mock.patch.object(pr, "parse_lrc",
+                              (lambda p: [dict(timestamp=t, text=x) for t, x in parse_lines(p)])
+                              if parse_lines else (lambda p: [])),
             # Screens → recorder (and never touch the real terminal).
             mock.patch.object(vd, "display_now_playing_glitch",
                               lambda a, t, *x, **k: rec.log("announce", t)),
@@ -94,6 +95,8 @@ class VisualizerLoopTest(unittest.TestCase):
             mock.patch.object(vd, "hide_cursor", lambda: None),
             mock.patch.object(vd, "show_cursor", lambda: None),
             mock.patch.object(vd, "clear_screen", lambda: None),
+            mock.patch.object(vd, "enter_screen", lambda: None),
+            mock.patch.object(vd, "leave_screen", lambda: None),
         ]
         for p in patches:
             p.start()

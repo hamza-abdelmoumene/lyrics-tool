@@ -38,6 +38,8 @@ def main():
                         help='Concurrent search threads (default: 5)')
     parser.add_argument('--download-threads', type=int, default=None,
                         help='Concurrent download threads (default: 5)')
+    parser.add_argument('-y', '--yes', action='store_true',
+                        help='Save without asking (for scripts and cron)')
     parser.add_argument('--overwrite', action='store_true',
                         help='Overwrite existing .lrc files')
     parser.add_argument('--no-preserve-structure', action='store_true',
@@ -59,42 +61,14 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Load config, let CLI args override
-    try:
-        from .config import Config
-        cfg = Config(args.config).puller
-    except ImportError:
-        cfg = None
+    from .config import load_config
+    cfg = load_config(args.config, parser).puller
 
-    prefer_synced = not args.plain_only
-    preserve_structure = not args.no_preserve_structure
-    overwrite = args.overwrite
-    def prompt_threads(label, default):
-        if default:
-            return default
-        while True:
-            try:
-                val = input(f"  {label} threads (1-40, default {cfg.search_threads if cfg else 5}): ").strip()
-                if not val:
-                    return cfg.search_threads if cfg else 5
-                n = int(val)
-                if 1 <= n <= 40:
-                    return n
-                print("  Enter a number between 1 and 40")
-            except ValueError:
-                print("  Enter a valid number")
-            except KeyboardInterrupt:
-                print("\nCancelled")
-                sys.exit(0)
-
-    search_threads = prompt_threads("Search", args.search_threads)
-    download_threads = prompt_threads("Download", args.download_threads)
-
-    if cfg and not args.overwrite:
-        overwrite = cfg.overwrite
-    if cfg and not args.no_preserve_structure:
-        preserve_structure = cfg.preserve_structure
-    if cfg and not args.plain_only:
-        prefer_synced = cfg.prefer_synced
+    search_threads = max(1, args.search_threads or cfg.search_threads)
+    download_threads = max(1, args.download_threads or cfg.download_threads)
+    overwrite = args.overwrite or cfg.overwrite
+    preserve_structure = cfg.preserve_structure and not args.no_preserve_structure
+    prefer_synced = cfg.prefer_synced and not args.plain_only
 
     try:
         from .audio import get_audio_files
@@ -158,7 +132,8 @@ def main():
 
     with ThreadPoolExecutor(max_workers=search_threads) as executor:
         futures = {
-            executor.submit(search_song, song, prefer_synced): song
+            executor.submit(search_song, song, prefer_synced, cfg.request_delay,
+                            cfg.max_retries, cfg.retry_backoff): song
             for song in songs
         }
         for future in as_completed(futures):
@@ -184,15 +159,18 @@ def main():
         print("Nothing to download.")
         return 0
 
-    try:
-        confirm = input(f"\nDownload {len(found_results)} lyrics files? (y/n): ").strip().lower()
-    except KeyboardInterrupt:
-        print("\nCancelled")
-        return 0
-
-    if confirm != 'y':
-        print("Cancelled")
-        return 0
+    if not args.yes:
+        try:
+            confirm = input(f"\nSave {len(found_results)} lyrics files? [Y/n]: ").strip().lower()
+        except KeyboardInterrupt:
+            print("\nCancelled")
+            return 0
+        except EOFError:   # no one there to answer: a script or a pipe
+            print("\nNot saving without confirmation. Pass --yes to skip this question.")
+            return 1
+        if confirm not in ('', 'y', 'yes'):
+            print("Cancelled")
+            return 0
 
     # Save phase (content already in memory)
     print(f"\nSaving lyrics ({download_threads} threads)...")

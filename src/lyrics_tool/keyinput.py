@@ -141,6 +141,7 @@ class KeyReader:
         self._active = False
         self._fd: Optional[int] = None
         self._old: Optional[list] = None
+        self._pending: list = []
 
     def __enter__(self) -> "KeyReader":
         if not stdin_is_tty():
@@ -178,8 +179,15 @@ class KeyReader:
 
             import select
 
-            if select.select([sys.stdin], [], [], 0)[0]:
-                return sys.stdin.read(1)
+            # Read the descriptor, not ``sys.stdin``: the text layer would pull
+            # every waiting key into its own buffer, where ``select`` can't see
+            # them, and a held "+" would register once instead of ten times.
+            if not self._pending and select.select([self._fd], [], [], 0)[0]:
+                data = os.read(self._fd, 64)
+                if data[:1] != b"\x1b":        # arrows & co. aren't bound here
+                    self._pending = list(data.decode("utf-8", "ignore"))
+            if self._pending:
+                return self._pending.pop(0)
         except Exception:
             return None
         return None

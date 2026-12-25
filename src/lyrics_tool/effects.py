@@ -100,12 +100,13 @@ class NoteField:
 # this frame. 'standard'/'typewriter' don't recolour (they return the base as-is
 # — typewriter animates the *text*, handled in the loop). 'fade' eases a line in
 # from dim → full when it appears; 'glow' gives the active line a soft, endless
-# breathing pulse. Both look their best on a dark terminal.
+# breathing pulse. 'karaoke' sweeps the colour across the words as they are sung
+# (see karaoke.py) and leaves the base alone here. Both look their best on a dark terminal.
 FADE_IN = 0.40        # seconds a 'fade' line takes to reach full brightness
 GLOW_HZ = 0.5         # 'glow' breathing rate (cycles per second)
 _FALLBACK_ACCENT = (230, 230, 230)   # base used when no colour source is active
 
-REVEALS = ("standard", "typewriter", "fade", "glow")
+REVEALS = ("standard", "typewriter", "fade", "glow", "karaoke")
 
 
 def _dim(color: Tuple[int, int, int], f: float) -> Tuple[int, int, int]:

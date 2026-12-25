@@ -103,6 +103,10 @@ class PlayerBackend:
         """Local file backing the current track, or ``None`` for streamed audio."""
         return None
 
+    def seek(self, position: float) -> bool:
+        """Jump to ``position`` seconds. False when this backend can't."""
+        return False
+
     def track_full(self) -> Optional[Tuple[str, str, Optional[str], Optional[float]]]:
         """``(artist, title, album, duration)`` for an exact LRCLIB lookup.
 

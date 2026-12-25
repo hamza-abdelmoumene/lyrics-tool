@@ -3,8 +3,11 @@ Font definitions for LRC visualizer
 Each font is a dictionary mapping characters to list of strings (lines)
 """
 import json
+import unicodedata
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Tuple
+
+from . import cells
 
 
 BLOCK_LETTERS = {
@@ -16,7 +19,7 @@ BLOCK_LETTERS = {
     'F': ["███████", "██     ", "█████  ", "██     ", "██     "],
     'G': [" █████ ", "██     ", "██  ███", "██   ██", " █████ "],
     'H': ["██   ██", "██   ██", "███████", "██   ██", "██   ██"],
-    'I': ["███", " ██", " ██", " ██", "███"],
+    'I': ["████", " ██ ", " ██ ", " ██ ", "████"],
     'J': ["     ██", "     ██", "     ██", "██   ██", " █████ "],
     'K': ["██   ██", "██  ██ ", "█████  ", "██  ██ ", "██   ██"],
     'L': ["██     ", "██     ", "██     ", "██     ", "███████"],
@@ -178,6 +181,37 @@ def _pyfiglet_available() -> bool:
         return False
 
 
+# Letters and punctuation that don't decompose to ASCII under NFKD but have an
+# obvious stand-in a block font can draw.
+_FOLD = str.maketrans({
+    '\u2018': "'", '\u2019': "'", '\u201b': "'", '\u02bc': "'", '`': "'", '\u00b4': "'",
+    '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u00ab': '"', '\u00bb': '"',
+    '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2013': '-', '\u2014': '-', '\u2015': '-',
+    'ß': 'ss', 'ẞ': 'SS', 'æ': 'ae', 'Æ': 'AE', 'œ': 'oe', 'Œ': 'OE',
+    'ø': 'o', 'Ø': 'O', 'ł': 'l', 'Ł': 'L', 'đ': 'd', 'Đ': 'D', 'ð': 'd', 'Ð': 'D',
+    'þ': 'th', 'Þ': 'Th', 'ı': 'i', '¿': None, '¡': None,
+})
+
+
+def fold_text(text: str) -> str:
+    """Reduce ``text`` to the plain letters a glyph font can draw.
+
+    "Déjà vu" becomes "Deja vu" and curly quotes become straight ones. Letters
+    from other scripts pass through untouched, so :meth:`Font.covers` can tell
+    that the line needs a different renderer.
+    """
+    if text.isascii():
+        return text
+    out = []
+    for ch in text.translate(_FOLD):
+        base = unicodedata.normalize('NFKD', ch)
+        # Only Latin letters lose their marks: elsewhere (Arabic, Hindi, Korean
+        # jamo) the "marks" are part of the spelling.
+        out.append(''.join(c for c in base if not unicodedata.combining(c))
+                   if base[:1].isascii() else ch)
+    return ''.join(out)
+
+
 class Font:
     """A renderable art font: turns a row of words into fixed-height ASCII rows.
 
@@ -193,9 +227,26 @@ class Font:
         """Case-fold the text the way this font expects before splitting words."""
         return text
 
+    def covers(self, text: str) -> bool:
+        """Whether every letter and digit of ``text`` has a glyph.
+
+        Punctuation doesn't count: losing a stray symbol is fine, losing the
+        words is not.
+        """
+        return all(ch.isascii() for ch in fold_text(text) if ch.isalnum())
+
     def render_row(self, words: List[str]) -> List[str]:
         """Render ``words`` as exactly :attr:`height` equal-width lines."""
         raise NotImplementedError
+
+    def word_spans(self, words: List[str]) -> List[Tuple[int, int]]:
+        """``(start, end)`` columns of each word within :meth:`render_row`."""
+        spans = []
+        for i, word in enumerate(words):
+            end = max((len(r) for r in self.render_row(words[:i + 1])), default=0)
+            own = max((len(r) for r in self.render_row([word])), default=0)
+            spans.append((max(0, end - own), end))
+        return spans
 
 
 class DictFont(Font):
@@ -207,7 +258,12 @@ class DictFont(Font):
         self.height = len(glyphs.get('A', ['']))
 
     def prep(self, text: str) -> str:
-        return text.upper()
+        text = fold_text(text).upper()
+        # Symbols without a glyph (♪, …, emoji) would leave holes; drop them.
+        return ''.join(c for c in text if c in self.glyphs or c.isspace() or c.isalnum())
+
+    def covers(self, text: str) -> bool:
+        return all(c in self.glyphs for c in fold_text(text).upper() if c.isalnum())
 
     def render_row(self, words: List[str]) -> List[str]:
         glyphs, height = self.glyphs, self.height
@@ -253,6 +309,9 @@ class FigletFont(Font):
             rows.pop()
         return rows
 
+    def prep(self, text: str) -> str:
+        return ''.join(c for c in fold_text(text) if c.isascii())
+
     def render_row(self, words: List[str]) -> List[str]:
         rows = self._trim(self._raw(" ".join(words)))
         if not rows:
@@ -267,13 +326,44 @@ class FigletFont(Font):
         return rows
 
 
+class PlainFont(Font):
+    """The terminal's own text, one row high: the rung below every art font.
+
+    It can draw any script the terminal can, so it carries lyrics in Korean,
+    Arabic or Greek, and Latin lines in panels too small for block letters.
+    """
+
+    name = 'plain'
+    height = 1
+
+    def prep(self, text: str) -> str:
+        return cells.widen(text)
+
+    def covers(self, text: str) -> bool:
+        return True
+
+    def render_row(self, words: List[str]) -> List[str]:
+        return [' '.join(words)]
+
+    def word_spans(self, words: List[str]) -> List[Tuple[int, int]]:
+        spans, col = [], 0
+        for word in words:
+            w = cells.width(word)
+            spans.append((col, col + w))
+            col += w + 1
+        return spans
+
+
+PLAIN = PlainFont()
+
+
 # Cache built Font objects so repeated get_font() calls are cheap.
 _FONT_CACHE: Dict[str, Font] = {}
 
 
 def available_fonts() -> List[str]:
     """All selectable font names: built-ins first, then curated pyfiglet fonts."""
-    names = ['auto'] + list(FONTS.keys())
+    names = ['auto'] + list(FONTS.keys()) + ['plain']
     if _pyfiglet_available():
         try:
             import pyfiglet
@@ -287,8 +377,10 @@ def available_fonts() -> List[str]:
 
 
 def font_description(name: str) -> str:
+    if name == 'plain':
+        return "Your terminal's own font, in any script"
     if name == 'auto':
-        return "Auto — biggest built-in that fits; never falls to plain text"
+        return "Auto — biggest built-in that fits; plain text only as a last resort"
     if name in _BUILTIN_DESC:
         return _BUILTIN_DESC[name]
     if name in FONTS:
@@ -306,6 +398,8 @@ def get_font(name: str = 'block'):
     """
     if name == 'auto':
         return [get_font(n) for n in _LADDER]
+    if name == 'plain':
+        return PLAIN
 
     cached = _FONT_CACHE.get(name)
     if cached is not None:

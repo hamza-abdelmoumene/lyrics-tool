@@ -107,7 +107,8 @@ def split_phrase_intelligently(
     # Find all comma positions
     comma_splits = []
     for i, word in enumerate(words):
-        if ',' in word:
+        # A comma inside a word ("1,000") is part of it, not a place to breathe.
+        if word.endswith(','):
             comma_splits.append(i + 1)  # Split after the comma word
     
     # If we have commas and config allows, ALWAYS split at them
@@ -123,9 +124,8 @@ def split_phrase_intelligently(
             if not chunk_words:
                 continue
             
-            # Remove commas from text
-            chunk_text = ' '.join(chunk_words)
-            chunk_text = chunk_text.replace(',', '').strip()
+            # The break itself replaces the trailing comma
+            chunk_text = ' '.join(w.rstrip(',') or w for w in chunk_words)
             
             # Calculate timestamp proportional to word count
             chunk_duration = (len(chunk_words) / len(words)) * duration
@@ -183,40 +183,3 @@ def split_phrase_intelligently(
         current_start += chunk_duration
     
     return result
-
-
-def count_syllables(word: str) -> int:
-    """
-    Count syllables in a word using simple heuristic-based approach.
-    
-    Args:
-        word: Word to analyze
-        
-    Returns:
-        Estimated syllable count
-    """
-    word = word.lower().strip('.,!?;:\'"')
-    if not word:
-        return 1
-    
-    # Remove silent e
-    if word.endswith('e'):
-        word = word[:-1]
-    
-    # Count vowel groups
-    vowels = 'aeiouy'
-    syllable_count = 0
-    previous_was_vowel = False
-    
-    for char in word:
-        is_vowel = char in vowels
-        if is_vowel and not previous_was_vowel:
-            syllable_count += 1
-        previous_was_vowel = is_vowel
-    
-    # Adjust for common patterns
-    if word.endswith('le') and len(word) > 2 and word[-3] not in vowels:
-        syllable_count += 1
-    
-    # Every word has at least 1 syllable
-    return max(1, syllable_count)

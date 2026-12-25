@@ -15,11 +15,7 @@ from urllib.error import HTTPError, URLError
 logging.getLogger('syncedlyrics').setLevel(logging.CRITICAL)
 
 try:
-    from mutagen.flac import FLAC
-    from mutagen.mp3 import MP3
-    from mutagen.mp4 import MP4
-    from mutagen.oggvorbis import OggVorbis
-    from mutagen.oggopus import OggOpus
+    from mutagen import File as MutagenFile
     MUTAGEN_AVAILABLE = True
 except ImportError:
     MUTAGEN_AVAILABLE = False
@@ -64,30 +60,13 @@ def get_audio_metadata(filepath: Path) -> Optional[Dict[str, str]]:
         return None
 
     try:
-        ext = filepath.suffix.lower()
-
-        if ext == '.flac':
-            audio = FLAC(filepath)
-        elif ext == '.mp3':
-            audio = MP3(filepath)
-        elif ext in ('.m4a', '.mp4'):
-            audio = MP4(filepath)
-        elif ext in ('.ogg', '.oga'):
-            audio = OggVorbis(filepath)
-        elif ext == '.opus':
-            audio = OggOpus(filepath)
-        else:
+        # ``easy`` gives every container the same "artist"/"title" keys; raw MP3
+        # and M4A tags use their own (TPE1, \xa9ART), which a plain lookup misses.
+        audio = MutagenFile(filepath, easy=True)
+        if audio is None:
             return None
-
-        if ext in ('.m4a', '.mp4'):
-            # MP4 atoms use different keys
-            artist = audio.get('\xa9ART', [None])[0]
-            title = audio.get('\xa9nam', [None])[0]
-        else:
-            artist_tag = audio.get('artist') or audio.get('ARTIST')
-            title_tag = audio.get('title') or audio.get('TITLE')
-            artist = (artist_tag[0] if isinstance(artist_tag, list) else artist_tag) if artist_tag else None
-            title = (title_tag[0] if isinstance(title_tag, list) else title_tag) if title_tag else None
+        artist = (audio.get('artist') or [None])[0]
+        title = (audio.get('title') or [None])[0]
 
         if artist and title:
             return {'artist': str(artist), 'title': str(title)}
@@ -99,8 +78,14 @@ def get_audio_metadata(filepath: Path) -> Optional[Dict[str, str]]:
 
 
 def _clean_title(raw_title: str) -> str:
-    """Strip version/remix/quality noise from a title string."""
-    title = raw_title
+    """Strip version/remix/quality noise from a title string.
+
+    Never returns an empty title: a song really called " - Video" keeps its name.
+    """
+    return _strip_noise(raw_title) or raw_title.strip()
+
+
+def _strip_noise(title: str) -> str:
 
     for pattern in _VERSION_PATTERNS:
         if pattern in title:
@@ -189,6 +174,24 @@ def extract_metadata(filepath: Path) -> Dict[str, Optional[str]]:
 # API search
 # ---------------------------------------------------------------------------
 
+def _get_json(url: str, timeout: float, max_retries: int = 1, retry_backoff: float = 0.5):
+    """GET ``url`` as JSON, or None. Retries only what a retry can fix."""
+    for attempt in range(max_retries):
+        try:
+            with request.urlopen(url, timeout=timeout) as resp:
+                return json.loads(resp.read().decode())
+        except HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                return None   # "not found" won't change on a second try
+        except (URLError, TimeoutError, OSError):
+            pass
+        except ValueError:
+            return None       # not JSON: an error page, not a hiccup
+        if attempt < max_retries - 1:
+            time.sleep(retry_backoff * (attempt + 1))
+    return None
+
+
 def search_lrclib(
     artist: str,
     title: str,
@@ -199,24 +202,18 @@ def search_lrclib(
     """
     Query the LRCLIB API. Returns list of result dicts (may be empty).
     Each dict may contain 'syncedLyrics' and/or 'plainLyrics'.
+
+    With ``duration``, results come back closest-length first. The search
+    endpoint itself ignores length, and lyrics timed for the radio edit are
+    useless on the extended mix.
     """
-    params: Dict[str, str] = {'artist_name': artist, 'track_name': title}
-    if duration is not None:
-        params['duration'] = str(int(duration))
-
-    url = f"https://lrclib.net/api/search?{parse.urlencode(params)}"
-
-    for attempt in range(max_retries):
-        try:
-            with request.urlopen(url, timeout=15) as resp:
-                data = json.loads(resp.read().decode())
-                return data if isinstance(data, list) else []
-        except (HTTPError, URLError, TimeoutError):
-            if attempt == max_retries - 1:
-                return []
-            time.sleep(retry_backoff * (attempt + 1))
-
-    return []
+    params = {'artist_name': artist, 'track_name': title}
+    data = _get_json(f"https://lrclib.net/api/search?{parse.urlencode(params)}",
+                     15, max_retries, retry_backoff)
+    results = [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+    if duration:
+        results.sort(key=lambda r: abs((r.get('duration') or 0) - duration))
+    return results
 
 
 def get_lrclib(
@@ -225,6 +222,7 @@ def get_lrclib(
     album: Optional[str] = None,
     duration: Optional[float] = None,
     timeout: float = 8.0,
+    prefer_synced: bool = True,
 ) -> Optional[str]:
     """
     Exact-match lookup via LRCLIB's /api/get endpoint.
@@ -238,18 +236,10 @@ def get_lrclib(
     params: Dict[str, str] = {'artist_name': artist, 'track_name': title}
     if album:
         params['album_name'] = album
-    if duration is not None:
-        params['duration'] = str(int(duration))
-
-    url = f"https://lrclib.net/api/get?{parse.urlencode(params)}"
-    try:
-        with request.urlopen(url, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode())
-            return _pick_lyrics(data, prefer_synced=True)
-    except (HTTPError, URLError, TimeoutError):
-        return None
-    except Exception:
-        return None
+    if duration:
+        params['duration'] = str(int(round(duration)))
+    data = _get_json(f"https://lrclib.net/api/get?{parse.urlencode(params)}", timeout)
+    return _pick_lyrics(data, prefer_synced) if isinstance(data, dict) else None
 
 
 def _pick_lyrics(result: Dict, prefer_synced: bool = True) -> Optional[str]:
@@ -257,6 +247,51 @@ def _pick_lyrics(result: Dict, prefer_synced: bool = True) -> Optional[str]:
     if prefer_synced:
         return result.get('syncedLyrics') or result.get('plainLyrics')
     return result.get('plainLyrics') or result.get('syncedLyrics')
+
+
+def pick_from_results(results: List[Dict], prefer_synced: bool = True) -> Optional[str]:
+    """Best lyrics across a result list, in order.
+
+    The first record often has only plain text while the next one is synced, so
+    look through all of them for the preferred kind before settling.
+    """
+    key = 'syncedLyrics' if prefer_synced else 'plainLyrics'
+    for result in results:
+        if result.get(key):
+            return result[key]
+    for result in results:
+        text = _pick_lyrics(result, prefer_synced)
+        if text:
+            return text
+    return None
+
+
+def find_lyrics(artist: str, title: str, album: Optional[str] = None,
+                duration: Optional[float] = None, synced: bool = True) -> Optional[str]:
+    """Every strategy in turn for one track; returns only the kind asked for.
+
+    Tries LRCLIB's exact lookup on the player's raw metadata (the signature it
+    indexes), then on cleaned metadata, then its search, then syncedlyrics.
+    """
+    from .parser import has_timestamps
+
+    clean_artist = artist.split(', ')[0].strip()
+    clean = _clean_title(title)
+
+    def attempts():
+        yield get_lrclib(artist, title, album, duration, prefer_synced=synced)
+        if (clean_artist, clean) != (artist, title):
+            yield get_lrclib(clean_artist, clean, None, duration, prefer_synced=synced)
+        yield pick_from_results(search_lrclib(clean_artist, clean, duration), synced)
+        if clean != title:
+            yield pick_from_results(search_lrclib(clean_artist, title, duration), synced)
+        if synced:
+            yield search_syncedlyrics(clean_artist, clean)
+
+    for text in attempts():
+        if text and has_timestamps(text) == synced:
+            return text
+    return None
 
 
 def search_syncedlyrics(artist: str, title: str, timeout: float = 12.0) -> Optional[str]:
@@ -315,9 +350,7 @@ def search_song(
             max_retries=max_retries,
             retry_backoff=retry_backoff,
         )
-        if results:
-            return _pick_lyrics(results[0], prefer_synced)
-        return None
+        return pick_from_results(results, prefer_synced)
 
     try:
         artist = metadata['artist']
