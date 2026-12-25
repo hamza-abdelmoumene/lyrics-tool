@@ -6,6 +6,12 @@
       "kind": "pipx",
       "source": "lyrics-tool",
       "command": "lyricsooo"
+    },
+    {
+      "id": "aur",
+      "kind": "aur",
+      "source": "lyrics-tool",
+      "command": "lyricsooo"
     }
   ]
 }
